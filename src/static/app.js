@@ -3,18 +3,105 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const searchInput = document.getElementById("activity-search");
+  const categoryFilter = document.getElementById("category-filter");
+  const sortSelect = document.getElementById("activity-sort");
+  let allActivities = {};
 
   // Function to fetch activities from API
   async function fetchActivities() {
     try {
       const response = await fetch("/activities");
       const activities = await response.json();
+      allActivities = activities;
 
-      // Clear loading message
-      activitiesList.innerHTML = "";
+      populateCategoryFilter();
+      populateActivitySelect();
+      renderActivities();
+    } catch (error) {
+      activitiesList.innerHTML =
+        "<p>Failed to load activities. Please try again later.</p>";
+      console.error("Error fetching activities:", error);
+    }
+  }
 
-      // Populate activities list
-      Object.entries(activities).forEach(([name, details]) => {
+  function populateCategoryFilter() {
+    const currentCategory = categoryFilter.value;
+    const categories = [
+      ...new Set(
+        Object.values(allActivities)
+          .map((details) => details.category)
+          .filter(Boolean)
+      ),
+    ].sort();
+
+    categoryFilter.innerHTML =
+      '<option value="">All categories</option>' +
+      categories
+        .map(
+          (category) =>
+            `<option value="${category}">${category}</option>`
+        )
+        .join("");
+    categoryFilter.value = categories.includes(currentCategory)
+      ? currentCategory
+      : "";
+  }
+
+  function populateActivitySelect() {
+    const currentActivity = activitySelect.value;
+    const activityNames = Object.keys(allActivities).sort();
+
+    activitySelect.innerHTML =
+      '<option value="">-- Select an activity --</option>' +
+      activityNames
+        .map(
+          (name) =>
+            `<option value="${name}">${name}</option>`
+        )
+        .join("");
+    activitySelect.value = activityNames.includes(currentActivity)
+      ? currentActivity
+      : "";
+  }
+
+  function renderActivities() {
+    const query = searchInput.value.trim().toLowerCase();
+    const category = categoryFilter.value;
+
+    let visibleActivities = Object.entries(allActivities).filter(
+      ([name, details]) => {
+        const matchesCategory =
+          category === "" || details.category === category;
+        const searchableText =
+          `${name} ${details.description} ${details.schedule} ${details.category || ""}`.toLowerCase();
+        return matchesCategory && searchableText.includes(query);
+      }
+    );
+
+    visibleActivities.sort(([nameA, detailsA], [nameB, detailsB]) => {
+      if (sortSelect.value === "schedule") {
+        return (detailsA.schedule_sort || "99-99:99").localeCompare(
+          detailsB.schedule_sort || "99-99:99"
+        );
+      }
+      if (sortSelect.value === "spots") {
+        const spotsA = detailsA.max_participants - detailsA.participants.length;
+        const spotsB = detailsB.max_participants - detailsB.participants.length;
+        return spotsB - spotsA || nameA.localeCompare(nameB);
+      }
+      return nameA.localeCompare(nameB);
+    });
+
+    activitiesList.innerHTML = "";
+
+    if (visibleActivities.length === 0) {
+      activitiesList.innerHTML =
+        '<p class="no-results"><em>No activities match your filters.</em></p>';
+      return;
+    }
+
+    visibleActivities.forEach(([name, details]) => {
         const activityCard = document.createElement("div");
         activityCard.className = "activity-card";
 
@@ -41,6 +128,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <h4>${name}</h4>
           <p>${details.description}</p>
           <p><strong>Schedule:</strong> ${details.schedule}</p>
+          ${details.category ? `<p><strong>Category:</strong> ${details.category}</p>` : ""}
           <p><strong>Availability:</strong> ${spotsLeft} spots left</p>
           <div class="participants-container">
             ${participantsHTML}
@@ -48,24 +136,16 @@ document.addEventListener("DOMContentLoaded", () => {
         `;
 
         activitiesList.appendChild(activityCard);
-
-        // Add option to select dropdown
-        const option = document.createElement("option");
-        option.value = name;
-        option.textContent = name;
-        activitySelect.appendChild(option);
       });
 
-      // Add event listeners to delete buttons
-      document.querySelectorAll(".delete-btn").forEach((button) => {
-        button.addEventListener("click", handleUnregister);
-      });
-    } catch (error) {
-      activitiesList.innerHTML =
-        "<p>Failed to load activities. Please try again later.</p>";
-      console.error("Error fetching activities:", error);
-    }
+    document.querySelectorAll(".delete-btn").forEach((button) => {
+      button.addEventListener("click", handleUnregister);
+    });
   }
+
+  searchInput.addEventListener("input", renderActivities);
+  categoryFilter.addEventListener("change", renderActivities);
+  sortSelect.addEventListener("change", renderActivities);
 
   // Handle unregister functionality
   async function handleUnregister(event) {
